@@ -14,8 +14,11 @@ class ScoredResult(BaseModel):
     better outcome.
     - payload (Optional[Dict[str, Any]]): Additional information related to the score, stored as
     key-value pairs in a dictionary.
+    - vector (Optional[list[float]]): The embedding vector associated with the result when
+    requested by the caller.
     """
 
     id: UUID
     score: float  # Lower score is better
     payload: Optional[Dict[str, Any]] = None
+    vector: Optional[list[float]] = None

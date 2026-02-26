@@ -225,7 +225,7 @@ class NeptuneAnalyticsAdapter(NeptuneGraphDB, VectorDBInterface):
 
         try:
             result = self._client.query(query_string, params)
-            return [self._get_scored_result(item) for item in result]
+            return [self._get_scored_result(item, include_payload=True) for item in result]
         except Exception as e:
             self._na_exception_handler(e, query_string)
 
@@ -236,7 +236,7 @@ class NeptuneAnalyticsAdapter(NeptuneGraphDB, VectorDBInterface):
         query_vector: Optional[List[float]] = None,
         limit: Optional[int] = None,
         with_vector: bool = False,
-        include_payload: bool = False,  # TODO: Add support for this parameter
+        include_payload: bool = False,
     ):
         """
         Perform a search in the specified collection using either a text query or a vector
@@ -305,17 +305,38 @@ class NeptuneAnalyticsAdapter(NeptuneGraphDB, VectorDBInterface):
         WHERE id(n) = id(node)
         CALL neptune.algo.vectors.get(n)
         YIELD embedding
+        """
+
+            if include_payload:
+                query_string += """
         RETURN node as payload, score, embedding
+        """
+            else:
+                query_string += """
+        RETURN node.`~id` as node_id, score, embedding
         """
 
         else:
-            query_string += """
+            if include_payload:
+                query_string += """
         RETURN node as payload, score
+        """
+            else:
+                query_string += """
+        RETURN node.`~id` as node_id, score
         """
 
         try:
             query_response = self._client.query(query_string, params)
-            return [self._get_scored_result(item=item, with_score=True) for item in query_response]
+            return [
+                self._get_scored_result(
+                    item=item,
+                    include_payload=include_payload,
+                    with_vector=with_vector,
+                    with_score=True,
+                )
+                for item in query_response
+            ]
         except Exception as e:
             self._na_exception_handler(e, query_string)
 
@@ -440,14 +461,21 @@ class NeptuneAnalyticsAdapter(NeptuneGraphDB, VectorDBInterface):
 
     @staticmethod
     def _get_scored_result(
-        item: dict, with_vector: bool = False, with_score: bool = False
+        item: dict,
+        include_payload: bool = False,
+        with_vector: bool = False,
+        with_score: bool = False,
     ) -> ScoredResult:
         """
         Util method to simplify the object creation of ScoredResult base on incoming NX payload response.
         """
+        payload_data = item.get("payload")
+        node_id = payload_data.get("~id") if payload_data else item.get("node_id")
+        payload = payload_data.get("~properties") if include_payload and payload_data else None
+
         return ScoredResult(
-            id=item.get("payload").get("~id"),
-            payload=item.get("payload").get("~properties"),
+            id=node_id,
+            payload=payload,
             score=item.get("score") if with_score else 0,
             vector=item.get("embedding") if with_vector else None,
         )

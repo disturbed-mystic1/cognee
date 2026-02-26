@@ -355,7 +355,7 @@ class ChromaDBAdapter(VectorDBInterface):
         limit: Optional[int] = 15,
         with_vector: bool = False,
         normalized: bool = True,
-        include_payload: bool = False,  # TODO: Add support for this parameter when set to False
+        include_payload: bool = False,
     ):
         """
         Search for items in a collection using either a text or a vector query.
@@ -394,21 +394,28 @@ class ChromaDBAdapter(VectorDBInterface):
             if limit <= 0:
                 return []
 
+            include_fields = ["distances"]
+            if include_payload:
+                include_fields.append("metadatas")
+            if with_vector:
+                include_fields.append("embeddings")
+
             results = await collection.query(
                 query_embeddings=[query_vector],
-                include=["metadatas", "distances", "embeddings"]
-                if with_vector
-                else ["metadatas", "distances"],
+                include=include_fields,
                 n_results=limit,
             )
 
             vector_list = []
-            for i, (id, metadata, distance) in enumerate(
-                zip(results["ids"][0], results["metadatas"][0], results["distances"][0])
-            ):
+            for i, (id, distance) in enumerate(zip(results["ids"][0], results["distances"][0])):
+                payload = None
+                if include_payload and "metadatas" in results and results["metadatas"]:
+                    metadata = results["metadatas"][0][i]
+                    payload = restore_data_from_chroma(metadata) if metadata is not None else None
+
                 item = {
                     "id": parse_id(id),
-                    "payload": restore_data_from_chroma(metadata),
+                    "payload": payload,
                     "_distance": distance,
                 }
 
@@ -468,11 +475,15 @@ class ChromaDBAdapter(VectorDBInterface):
 
         collection = await self.get_collection(collection_name)
 
+        include_fields = ["distances"]
+        if include_payload:
+            include_fields.append("metadatas")
+        if with_vectors:
+            include_fields.append("embeddings")
+
         results = await collection.query(
             query_embeddings=query_vectors,
-            include=["metadatas", "distances", "embeddings"]
-            if with_vectors
-            else ["metadatas", "distances"],
+            include=include_fields,
             n_results=limit,
         )
 
@@ -480,12 +491,15 @@ class ChromaDBAdapter(VectorDBInterface):
         for i in range(len(query_texts)):
             vector_list = []
 
-            for j, (id, metadata, distance) in enumerate(
-                zip(results["ids"][i], results["metadatas"][i], results["distances"][i])
-            ):
+            for j, (id, distance) in enumerate(zip(results["ids"][i], results["distances"][i])):
+                payload = None
+                if include_payload and "metadatas" in results and results["metadatas"]:
+                    metadata = results["metadatas"][i][j]
+                    payload = restore_data_from_chroma(metadata) if metadata is not None else None
+
                 item = {
                     "id": parse_id(id),
-                    "payload": restore_data_from_chroma(metadata),
+                    "payload": payload,
                     "_distance": distance,
                 }
 
@@ -502,10 +516,8 @@ class ChromaDBAdapter(VectorDBInterface):
                     id=item["id"],
                     payload=item["payload"],
                     score=normalized_values[j],
+                    vector=item.get("vector") if with_vectors else None,
                 )
-
-                if with_vectors and "embeddings" in results:
-                    result.vector = item.get("vector")
 
                 query_results.append(result)
 
